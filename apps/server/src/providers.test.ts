@@ -72,6 +72,31 @@ async function testContext() {
 }
 
 describe("bootstrapProviders", () => {
+  it("passes a scoped Groq vault getter to ACP profile discovery without setting process.env", async () => {
+    const previous = process.env.GROQ_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    const ctx = await testContext();
+    try {
+      const syntheticKey = "gsk_synthetic_provider_test_key";
+      await ctx.vault.set("groq.apiKey", syntheticKey);
+      let getGroqApiKey: (() => Promise<string | undefined>) | undefined;
+      const detection = mockDetection({
+        acpProfiles: (_openbotHome, credentials) => {
+          getGroqApiKey = credentials.getGroqApiKey;
+          return [];
+        },
+      });
+      await bootstrapProviders(ctx, detection);
+      expect(getGroqApiKey).toBeTypeOf("function");
+      await expect(getGroqApiKey!()).resolves.toBe(syntheticKey);
+      expect(process.env.GROQ_API_KEY).toBeUndefined();
+    } finally {
+      ctx.closeDb();
+      if (previous === undefined) delete process.env.GROQ_API_KEY;
+      else process.env.GROQ_API_KEY = previous;
+    }
+  });
+
   it("selects real providers when prerequisites are present (mocked detection)", async () => {
     const prev = { ...process.env };
     delete process.env.OPENBOT_FAKE_JEV;

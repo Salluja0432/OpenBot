@@ -21,6 +21,7 @@ import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerResetRoutes } from "./routes/reset.js";
 import { registerWorkspaceRoutes } from "./routes/workspace.js";
 import { registerDecisionProviderRoutes } from "./routes/decision-provider.js";
+import { registerEngineCredentialRoutes } from "./routes/engine-credentials.js";
 import { registerWebSocketRoute } from "../ws.js";
 
 export interface BuildServerOptions {
@@ -126,6 +127,7 @@ export async function buildServer(
   registerResetRoutes(app, ctx);
   registerWorkspaceRoutes(app, ctx);
   registerDecisionProviderRoutes(app, ctx);
+  registerEngineCredentialRoutes(app, ctx);
   registerWebSocketRoute(app, ctx);
 
   if (options.wireRemote !== false) {

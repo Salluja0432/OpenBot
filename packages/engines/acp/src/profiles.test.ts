@@ -10,9 +10,9 @@ import {
   localServers,
   parseLocalModelId,
 } from "./local-models.js";
-import { openCodeProfile } from "./profiles/opencode.js";
+import { openCodeProfile, type OpenCodeProfileOptions } from "./profiles/opencode.js";
 import { cursorReplyFailure, customProfile } from "./profiles/others.js";
-import { readEnginePrefs, writeEnginePrefs } from "./registry.js";
+import { builtinAcpProfiles, readEnginePrefs, writeEnginePrefs } from "./registry.js";
 import { resolveSpawnTarget } from "./spawn.js";
 import { toolInputOf, toolNameOf, track } from "./tool-calls.js";
 
@@ -164,7 +164,7 @@ const turnInput = (model: string): TurnInput => ({
 });
 
 describe("OpenCode profile", () => {
-  function profile(ownerAuth?: string) {
+  function profile(ownerAuth?: string, overrides: Partial<OpenCodeProfileOptions> = {}) {
     const ownerDataDir = join(dir, "owner");
     if (ownerAuth) {
       mkdirSync(ownerDataDir, { recursive: true });
@@ -185,6 +185,7 @@ describe("OpenCode profile", () => {
         loadLmStudioModel: async (name) => {
           loaded.push(name);
         },
+        ...overrides,
       }),
     };
   }
@@ -233,6 +234,52 @@ describe("OpenCode profile", () => {
     expect(loaded).toEqual(["qwen/qwen3.5-9b"]);
     expect(config.model).toBe("lmstudio/qwen/qwen3.5-9b");
     expect(config.provider.lmstudio!.options.baseURL).toBe("http://l/v1");
+  });
+
+  it("wires the scoped key getter into the built-in OpenCode profile", async () => {
+    const syntheticKey = "gsk_synthetic_builtin_profile_test_key";
+    const openCode = builtinAcpProfiles({
+      openCode: { getGroqApiKey: async () => syntheticKey },
+    }).find((candidate) => candidate.id === "opencode");
+    expect(openCode).toBeDefined();
+    const launch = await openCode!.launch(turnInput("default"), { stateDir: join(dir, "state") });
+    expect(launch.env.GROQ_API_KEY).toBe(syntheticKey);
+  });
+
+  it("passes a vault-supplied Groq key only in the OpenCode launch environment", async () => {
+    const syntheticKey = "gsk_synthetic_profile_test_key";
+    const { profile: p } = profile(undefined, { getGroqApiKey: async () => syntheticKey });
+    const launch = await p.launch(turnInput("groq/openai/gpt-oss-120b"), {
+      stateDir: join(dir, "state"),
+    });
+    expect(launch.env.GROQ_API_KEY).toBe(syntheticKey);
+    expect(launch.env.OPENCODE_CONFIG_CONTENT).not.toContain(syntheticKey);
+    expect(JSON.stringify(turnInput("groq/openai/gpt-oss-120b"))).not.toContain(syntheticKey);
+    expect(process.env.GROQ_API_KEY).not.toBe(syntheticKey);
+  });
+
+  it("uses the vault getter for OpenCode model discovery without persisting it in config", async () => {
+    const syntheticKey = "gsk_synthetic_discovery_test_key";
+    let commandEnv: NodeJS.ProcessEnv | undefined;
+    const runCli: NonNullable<OpenCodeProfileOptions["runCli"]> = async (_command, _args, options) => {
+      commandEnv = options?.env;
+      return { stdout: "groq/openai/gpt-oss-120b\n", stderr: "", code: 0 };
+    };
+    const { profile: p } = profile(undefined, {
+      getGroqApiKey: async () => syntheticKey,
+      runCli,
+    });
+    const models = await p.listModels("opencode", { stateDir: join(dir, "state") });
+    expect(models.map((model) => model.id)).toContain("groq/openai/gpt-oss-120b");
+    expect(commandEnv?.GROQ_API_KEY).toBe(syntheticKey);
+    expect(JSON.stringify(models)).not.toContain(syntheticKey);
+    expect(process.env.GROQ_API_KEY).not.toBe(syntheticKey);
+  });
+
+  it("does not add a Groq environment variable when the vault has no key", async () => {
+    const { profile: p } = profile();
+    const launch = await p.launch(turnInput("default"), { stateDir: join(dir, "state") });
+    expect(launch.env.GROQ_API_KEY).toBeUndefined();
   });
 
   it("passes a cloud model through untouched", async () => {

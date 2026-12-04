@@ -43,6 +43,7 @@ export function EnginesSettings({
           <LocalModelsRow />
         </SettingsGroup>
       ) : null}
+      {acp.some((engine) => engine.id === "opencode") ? <GroqKeySettings /> : null}
       <CheckAgain onRefresh={onRefresh} />
       <CustomEngines detected={custom} onRefresh={onRefresh} />
     </>
@@ -103,6 +104,109 @@ function EngineRow({ engine, setup }: { engine: Engine; setup: SetupState }) {
         <StatusPill tone="warning">Not logged in</StatusPill>
       )}
     </SettingRow>
+  );
+}
+
+
+/** A Groq key is stored in OpenBot's vault and passed only to the OpenCode ACP profile. */
+function GroqKeySettings() {
+  const { transport } = useOpenBot();
+  const [key, setKey] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void transport
+      .get<{ saved: boolean }>("/api/engines/groq-key")
+      .then((result) => !cancelled && setSaved(result.saved))
+      .catch((err) => !cancelled && setError(friendlyError(err, "Couldn't read Groq key status.")));
+    return () => {
+      cancelled = true;
+    };
+  }, [transport]);
+
+  const save = async () => {
+    if (!key.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await transport.put<{ saved: boolean }>("/api/engines/groq-key", {
+        key: key.trim(),
+      });
+      setSaved(result.saved);
+      setKey("");
+      setNotice("Saved in the encrypted vault. OpenCode will use it for model discovery and agent sessions.");
+    } catch (err) {
+      setError(friendlyError(err, "Couldn't save the Groq key."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await transport.delete<{ saved: boolean }>("/api/engines/groq-key");
+      setSaved(result.saved);
+      setKey("");
+      setNotice("Groq key removed from the vault.");
+    } catch (err) {
+      setError(friendlyError(err, "Couldn't remove the Groq key."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsGroup title="Groq provider (OpenCode)">
+      <SettingRow
+        label="Groq API key"
+        help="Stored in OpenBot's encrypted vault. The key is supplied to OpenCode only, not to other agents or model prompts."
+        stacked
+      >
+        <form
+          className="set-row set-key-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <input
+            aria-label="Groq API key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={key}
+            placeholder={saved ? "Key saved (enter a new key to replace it)" : "Paste Groq API key"}
+            onChange={(event) => {
+              setKey(event.target.value);
+              setError(null);
+              setNotice(null);
+            }}
+          />
+          <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !key.trim()}>
+            {busy ? "Saving…" : "Save key"}
+          </button>
+          {saved ? (
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void remove()}>
+              Remove key
+            </button>
+          ) : null}
+        </form>
+        <div aria-live="polite">
+          <StatusPill tone={saved ? "success" : "muted"}>{saved ? "Key saved" : "Not configured"}</StatusPill>
+          {error ? <div className="set-row-error">{error}</div> : null}
+          {notice ? <div className="set-row-note">{notice}</div> : null}
+        </div>
+      </SettingRow>
+    </SettingsGroup>
   );
 }
 

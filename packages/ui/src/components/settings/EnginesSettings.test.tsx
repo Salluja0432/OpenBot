@@ -40,19 +40,31 @@ const engines: EnginesResponse["engines"] = [
 
 function fakeTransport(localModels: Array<{ id: string; label: string; local?: boolean }>) {
   let custom: Array<{ slug: string; label: string; command: string; args: string[] }> = [];
-  const put = vi.fn(async (_path: string, body: { engines: typeof custom }) => {
+  let groqSaved = false;
+  const put = vi.fn(async (path: string, body: { engines: typeof custom }) => {
+    if (path === "/api/engines/groq-key") {
+      groqSaved = true;
+      return { saved: true };
+    }
     custom = body.engines;
     return { engines: custom, restartRequired: true };
+  });
+  const del = vi.fn(async (_path: string) => {
+    groqSaved = false;
+    return { saved: false };
   });
   transport = {
     baseUrl: "http://127.0.0.1:4577",
     get: async (path: string) =>
       path === "/api/models"
         ? { engines: [{ engine: "opencode", models: localModels }] }
-        : { engines: custom },
+        : path === "/api/engines/groq-key"
+          ? { saved: groqSaved }
+          : { engines: custom },
     put,
+    delete: del,
   } as unknown as Transport;
-  return { put };
+  return { put, del };
 }
 
 const setup = {} as SetupState;
@@ -117,6 +129,27 @@ describe("EnginesSettings", () => {
     await userEvent.type(screen.getByLabelText("Command line"), "goose acp");
     await userEvent.click(screen.getByRole("button", { name: /Add/ }));
     expect(await screen.findByText("Saved. Your bots can use it now.")).toBeInTheDocument();
+  });
+
+  it("saves the Groq key without displaying it after save and can remove it", async () => {
+    const { put, del } = fakeTransport([]);
+    render(<EnginesSettings engines={engines} setup={setup} />);
+    const field = await screen.findByLabelText("Groq API key");
+    expect(field).toHaveAttribute("type", "password");
+    await userEvent.type(field, "gsk_synthetic_ui_test_key");
+    await userEvent.click(screen.getByRole("button", { name: "Save key" }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/api/engines/groq-key", {
+        key: "gsk_synthetic_ui_test_key",
+      }),
+    );
+    expect(await screen.findByText("Key saved")).toBeInTheDocument();
+    expect((field as HTMLInputElement).value).toBe("");
+    expect(screen.queryByText("gsk_synthetic_ui_test_key")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove key" }));
+    expect(del).toHaveBeenCalledWith("/api/engines/groq-key");
+    expect(await screen.findByText("Not configured")).toBeInTheDocument();
   });
 
   it("splits a command line, keeping quoted parts", () => {

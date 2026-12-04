@@ -46,13 +46,19 @@ export const VAULT_KEYS = {
   openai: "openai.apiKey",
   /** D-037: a local Jev-compatible decision server's key, when it needs one. */
   localDecisions: "decisions.localKey",
+  groq: "groq.apiKey",
 } as const;
+
+export interface EngineCredentialAccess {
+  /** Read the Groq key from the vault without exposing it to the parent process or model context. */
+  getGroqApiKey: () => Promise<string | undefined>;
+}
 
 export interface ProviderDetection {
   detectClaude: typeof detectClaude;
   detectCodex: typeof detectCodex;
-  /** ACP engines to offer (D-031): production passes the built-in ones plus the owner's custom ones; none when omitted. */
-  acpProfiles?: (openbotHome: string) => AcpProfile[];
+  /** ACP engines to offer (D-031); credentials are supplied as scoped getters, never raw values. */
+  acpProfiles?: (openbotHome: string, credentials: EngineCredentialAccess) => AcpProfile[];
 }
 
 export interface BootstrapProvidersResult {
@@ -87,8 +93,14 @@ const NATIVE_DESCRIPTORS: Record<string, EngineDescriptor> = {
   },
 };
 
-function defaultAcpProfiles(openbotHome: string): AcpProfile[] {
-  return [...builtinAcpProfiles(), ...customProfiles(readEnginePrefs(openbotHome))];
+function defaultAcpProfiles(
+  openbotHome: string,
+  credentials: EngineCredentialAccess,
+): AcpProfile[] {
+  return [
+    ...builtinAcpProfiles({ openCode: { getGroqApiKey: credentials.getGroqApiKey } }),
+    ...customProfiles(readEnginePrefs(openbotHome)),
+  ];
 }
 
 const defaultDetection: ProviderDetection = {
@@ -222,7 +234,11 @@ async function resolveEngineDrivers(
   const customSpecs = new Map(
     readEnginePrefs(ctx.config.openbotHome).custom.map((e) => [`acp-${e.slug}`, e]),
   );
-  const acpDrivers = (detection.acpProfiles?.(ctx.config.openbotHome) ?? []).map((profile) => {
+  const credentials: EngineCredentialAccess = {
+    getGroqApiKey: () => ctx.vault.get(VAULT_KEYS.groq),
+  };
+  const acpProfiles = detection.acpProfiles?.(ctx.config.openbotHome, credentials) ?? [];
+  const acpDrivers = acpProfiles.map((profile) => {
     const source = JSON.stringify(customSpecs.get(profile.id) ?? profile.id);
     const current = wired[profile.id];
     if (current && driverSources.get(current) === source) return current as AcpDriver;

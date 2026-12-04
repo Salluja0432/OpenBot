@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AcpProfile } from "./profile.js";
-import { openCodeProfile } from "./profiles/opencode.js";
+import { openCodeProfile, type OpenCodeProfileOptions } from "./profiles/opencode.js";
 import {
   cursorProfile,
   customProfile,
@@ -12,8 +12,8 @@ import {
 } from "./profiles/others.js";
 
 /** The ACP engines OpenBot ships, in the order Setup shows them. */
-export function builtinAcpProfiles(): AcpProfile[] {
-  return [openCodeProfile(), cursorProfile(), geminiProfile(), grokProfile()];
+export function builtinAcpProfiles(options: { openCode?: OpenCodeProfileOptions } = {}): AcpProfile[] {
+  return [openCodeProfile(options.openCode), cursorProfile(), geminiProfile(), grokProfile()];
 }
 
 /** Owner's engine settings, read before engines are wired (so not in the database). */

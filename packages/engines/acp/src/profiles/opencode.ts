@@ -20,6 +20,10 @@ export interface OpenCodeProfileOptions {
   ownerDataDir?: string;
   /** Loads an LM Studio model with enough context (tests stub it). */
   loadLmStudioModel?: (name: string, contextLength: number) => Promise<void>;
+  /** Reads the key from OpenBot's vault; the value is passed only to OpenCode child processes. */
+  getGroqApiKey?: () => Promise<string | undefined>;
+  /** Runs OpenCode's model-list command (injectable so tests never need a real CLI). */
+  runCli?: typeof runCommand;
 }
 
 /**
@@ -38,8 +42,9 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
     options.ownerDataDir ??
     join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode");
   const loadLmStudio = options.loadLmStudioModel ?? loadLmStudioModel;
+  const runCli = options.runCli ?? runCommand;
 
-  const envFor = (env: AcpEnvironment): Record<string, string> => {
+  const envFor = async (env: AcpEnvironment): Promise<Record<string, string>> => {
     const out: Record<string, string> = {
       XDG_CONFIG_HOME: join(env.stateDir, "config"),
       XDG_DATA_HOME: join(env.stateDir, "data"),
@@ -55,6 +60,10 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
     };
     const auth = readOwnerAuth(ownerDataDir);
     if (auth) out.OPENCODE_AUTH_CONTENT = auth;
+    const groqApiKey = await options.getGroqApiKey?.();
+    if (typeof groqApiKey === "string" && groqApiKey.trim()) {
+      out.GROQ_API_KEY = groqApiKey.trim();
+    }
     return out;
   };
 
@@ -77,7 +86,7 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
       // Local servers and OpenCode's own list are asked at the same time.
       const [local, cloud] = await Promise.all([
         discoverLocalModels(servers, doFetch),
-        cloudModels(command, envFor(env)),
+        cloudModels(command, await envFor(env), runCli),
       ]);
       return [...local, ...cloud.slice(0, 200)];
     },
@@ -107,7 +116,7 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
       };
       return {
         args: ["acp"],
-        env: { ...envFor(env), OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
+        env: { ...(await envFor(env)), OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
         systemPrompt: promptFile ? "launch" : "prompt",
         model: model.value,
       };
@@ -116,10 +125,14 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
 }
 
 /** The providers the owner signed in to with `opencode auth login`, and OpenCode's free models. */
-async function cloudModels(command: string, env: Record<string, string>): Promise<ModelInfo[]> {
+async function cloudModels(
+  command: string,
+  env: Record<string, string>,
+  runCli: typeof runCommand,
+): Promise<ModelInfo[]> {
   const cloud: ModelInfo[] = [];
   try {
-    const { stdout, code } = await runCommand(command, ["models"], { env, timeoutMs: 20_000 });
+    const { stdout, code } = await runCli(command, ["models"], { env, timeoutMs: 20_000 });
     if (code !== 0) return cloud;
     for (const line of stdout.split(/\r?\n/)) {
       const id = line.trim();

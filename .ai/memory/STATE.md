@@ -3,6 +3,8 @@
 _Last updated: 2026-10-02 by Claude (v0.1.21 released and installed: swappable decision providers, visual checks)_
 
 ## In progress
+
+- **Groq API credentials for OpenCode ACP (2026-12-04), in progress**: plan `.ai/memory/plans/2026-12-04-groq-opencode-vault-auth.md`. Add an owner-only Settings flow backed by the encrypted vault; inject the saved key only into OpenCode's model discovery and ACP subprocess. No real API call, billing action, key creation, merge or release is in scope. First implementation step: vault/API/profile wiring and synthetic isolation tests.
 - **Swappable decision providers (2026-10-02, D-037, plan
   `.ai/memory/plans/2026-10-02-decision-providers.md`, all items ticked), RELEASED as v0.1.21 and installed (2026-10-02).**
   The research behind it is in `.ai/resources/2026-10-02-imajev-laya-decision-models.md`.

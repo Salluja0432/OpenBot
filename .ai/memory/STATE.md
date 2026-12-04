@@ -1,10 +1,10 @@
 # Project state
 
-_Last updated: 2026-10-02 by Claude (v0.1.21 released and installed: swappable decision providers, visual checks)_
+_Last updated: 2026-12-04 (Groq/OpenCode ACP implementation prepared on an isolated fork branch; verification pending)_
 
 ## In progress
 
-- **Groq API credentials for OpenCode ACP (2026-12-04), in progress**: plan `.ai/memory/plans/2026-12-04-groq-opencode-vault-auth.md`. Add an owner-only Settings flow backed by the encrypted vault; inject the saved key only into OpenCode's model discovery and ACP subprocess. No real API call, billing action, key creation, merge or release is in scope. First implementation step: vault/API/profile wiring and synthetic isolation tests.
+- **Groq API credentials for OpenCode ACP (2026-12-04), implementation committed on an isolated fork branch; verification pending**: plan `.ai/memory/plans/2026-12-04-groq-opencode-vault-auth.md`; branch `feat/groq-opencode-vault-auth` in `Salluja0432/OpenBot`, based on the unchanged upstream release commit. Implemented: encrypted-vault storage, owner-only status/save/delete routes, Settings > Engines password field, scoped OpenCode model-discovery/ACP environment, synthetic API/profile/provider/UI tests, and README guidance. The vault key is not injected into the OpenBot parent environment or other built-in ACP profiles. OpenCode child commands may inherit it; any ambient `GROQ_API_KEY` already present in the parent process would still be inherited by ACP engines, so do not set it globally. The app cannot enforce Groq's billing plan: strict R$0 use requires Groq Free Plan with paid billing disabled. **Verification not complete**: tests are authored but not run; latest GitHub Actions/status query returned no runs/checks, and no local repository runtime was available. No real key was created, no Groq API/inference request was made, no billing or ZDR setting was changed, and nothing was merged, released, installed or written to upstream.
 - **Swappable decision providers (2026-10-02, D-037, plan
   `.ai/memory/plans/2026-10-02-decision-providers.md`, all items ticked), RELEASED as v0.1.21 and installed (2026-10-02).**
   The research behind it is in `.ai/resources/2026-10-02-imajev-laya-decision-models.md`.

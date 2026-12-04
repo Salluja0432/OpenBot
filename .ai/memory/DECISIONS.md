@@ -355,3 +355,18 @@ Formato: fecha, contexto, decisión, consecuencias.
   - A local key lives in the vault (`decisions.localKey`). It is never sent to TypeSafe, and the
     TypeSafe key is never sent to a local server.
   - ImaJev reads English only.
+
+
+## D-038 · Groq credentials for OpenCode ACP are vault-backed and scoped to its profile environment
+
+- **Date**: 2026-12-04
+- **Context**: OpenCode's Groq provider authenticates through `GROQ_API_KEY`. OpenBot's current ACP driver inherits the parent process environment for every engine, while the OpenCode profile runs in private XDG directories and its older `auth.json` credential handoff does not provide a suitable Groq key path for current OpenCode. The owner requires a strict $0 workflow and does not want a global environment variable that other agents inherit.
+- **Decision**:
+  1. Store the key under `groq.apiKey` in the existing encrypted OpenBot vault. Expose only owner-guarded GET/PUT/DELETE endpoints; GET and mutation responses report presence, never the value.
+  2. Provide a password field in Settings > Engines. The UI clears the typed value after saving and never reads the secret back.
+  3. Pass an async vault getter through provider bootstrap to the built-in OpenCode ACP profile only. Resolve it separately for `opencode models` and `opencode acp`; do not mutate `process.env`, add the key to `OPENCODE_CONFIG_CONTENT`, or place it in prompts or other built-in profiles.
+  4. Use model IDs in OpenCode's provider/model form, e.g. `groq/openai/gpt-oss-120b`.
+- **Trust boundary**: the OpenCode process receives `GROQ_API_KEY`, and commands it launches may inherit it. This is not protection from untrusted commands or code running within OpenCode under the same OS user; only trusted OpenCode work should be permitted. The generic ACP driver continues to inherit all ambient parent environment variables, so a separately configured global `GROQ_API_KEY` would still reach other engines. Never set this key globally.
+- **Billing constraint**: OpenBot cannot inspect or enforce the Groq account's billing tier. The feature does not create keys, add payment methods, or change plans. Strict $0 use depends on the owner using Groq Free Plan with paid billing disabled; quotas and free model availability remain subject to Groq.
+- **Verification**: synthetic tests were added for route authorization/no readback, scoped provider getter, OpenCode model discovery/launch, absent key, other built-in profile isolation and UI save/remove. They have not been executed in this environment; no GitHub Actions run or commit status was returned for the latest commit. No real key or API request was used.
+- **Consequences**: no database migration or new dependency is required. The key is protected at rest by the existing vault and is only injected into OpenCode from this integration, but it remains accessible to OpenCode child processes. Merge/release/install remain separate owner decisions.

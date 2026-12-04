@@ -246,6 +246,21 @@ describe("OpenCode profile", () => {
     expect(launch.env.GROQ_API_KEY).toBe(syntheticKey);
   });
 
+  it("does not pass the Groq key to other built-in ACP profiles", async () => {
+    const syntheticKey = "gsk_synthetic_profile_isolation_test_key";
+    const profiles = builtinAcpProfiles({
+      openCode: { getGroqApiKey: async () => syntheticKey },
+    });
+    for (const id of ["cursor", "gemini", "grok"]) {
+      const candidate = profiles.find((entry) => entry.id === id);
+      expect(candidate, `missing built-in ACP profile: ${id}`).toBeDefined();
+      const launch = await candidate!.launch(turnInput("default"), {
+        stateDir: join(dir, id),
+      });
+      expect(launch.env.GROQ_API_KEY, id).toBeUndefined();
+    }
+  });
+
   it("passes a vault-supplied Groq key only in the OpenCode launch environment", async () => {
     const syntheticKey = "gsk_synthetic_profile_test_key";
     const { profile: p } = profile(undefined, { getGroqApiKey: async () => syntheticKey });

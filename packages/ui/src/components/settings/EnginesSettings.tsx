@@ -166,21 +166,29 @@ function GroqKeySettings() {
 
   return (
     <SettingsGroup title="Groq provider (OpenCode)">
-      <SettingRow
-        label="Groq API key"
-        help="Stored in the encrypted vault and supplied only to OpenCode. Its child commands may inherit it. OpenBot cannot enforce Groq's billing tier; use only Free Plan with paid billing disabled."
-        stacked
-      >
+      <div className="set-row set-row-block">
+        <div className="set-row-text">
+          <label className="set-row-label" htmlFor="groq-api-key">
+            Groq API key
+          </label>
+          <div className="set-row-help">
+            Stored in the encrypted vault and supplied only to OpenCode. Its child commands may
+            inherit it. OpenBot cannot enforce Groq's billing tier; use only Free Plan with paid
+            billing disabled.
+          </div>
+        </div>
         <form
-          className="set-row set-key-form"
+          className="set-inline-field set-key-form"
           onSubmit={(event) => {
             event.preventDefault();
             void save();
           }}
         >
           <input
-            aria-label="Groq API key"
+            id="groq-api-key"
+            className="set-input"
             type="password"
+            aria-label="Groq API key"
             autoComplete="off"
             spellCheck={false}
             value={key}
@@ -205,7 +213,7 @@ function GroqKeySettings() {
           {error ? <div className="set-row-error">{error}</div> : null}
           {notice ? <div className="set-row-note">{notice}</div> : null}
         </div>
-      </SettingRow>
+      </div>
     </SettingsGroup>
   );
 }

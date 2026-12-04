@@ -197,7 +197,7 @@ credentials in a local encrypted vault.
 | Grok Build  | [x.ai/cli](https://x.ai/cli), `grok login`                                   | ACP mode                                                                        |
 | Your own    | Settings > Engines > Your own ACP agents                                     | Any command that starts an ACP agent (Goose, Qwen Code, Copilot CLI...)         |
 
-**Groq with OpenCode.** Save the Groq API key in **Settings → Engines → Groq provider (OpenCode)**. OpenBot stores it in its encrypted vault and supplies it only to OpenCode for model discovery and ACP sessions; it is not placed in the global environment or agent prompts. Select a Groq model from OpenCode's model list (for example, `groq/openai/gpt-oss-120b`). Groq's model availability and free-plan quotas are controlled by Groq and can change; this integration does not upgrade an account or enable paid billing.
+**Groq with OpenCode.** Save the Groq API key in **Settings → Engines → Groq provider (OpenCode)**. OpenBot stores it in its encrypted vault and supplies it only to OpenCode for model discovery and ACP sessions; it is not placed in the global environment or agent prompts. Commands launched by OpenCode may inherit the key, so do not approve untrusted commands or tools in that agent. Select a Groq model from OpenCode's model list (for example, `groq/openai/gpt-oss-120b`). Groq's model availability and free-plan quotas are controlled by Groq and can change; this integration does not upgrade an account or enable paid billing.
 
 **Local models.** Install OpenCode and start Ollama or LM Studio: their models appear in a
 Bot's model list (Settings > Engines shows what was found). OpenBot gives Ollama models a

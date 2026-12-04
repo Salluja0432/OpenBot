@@ -168,7 +168,7 @@ function GroqKeySettings() {
     <SettingsGroup title="Groq provider (OpenCode)">
       <SettingRow
         label="Groq API key"
-        help="Stored in OpenBot's encrypted vault and supplied only to OpenCode, not other agents or prompts. Commands OpenCode launches may inherit it; do not approve untrusted commands or tools."
+        help="Stored in the encrypted vault and supplied only to OpenCode. Its child commands may inherit it. OpenBot cannot enforce Groq's billing tier; use only Free Plan with paid billing disabled."
         stacked
       >
         <form

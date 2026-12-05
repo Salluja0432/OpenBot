@@ -579,7 +579,7 @@ function lastLines(text: string, n: number): string {
     .filter(Boolean)
     .slice(-n)
     .join(" ")
-    .replace(/(sk-|Bearer\s+)[A-Za-z0-9._-]{8,}/g, "$1…")
+    .replace(/\b(gsk_|sk-|Bearer\s+)[A-Za-z0-9._-]{8,}/g, "$1…")
     .slice(0, 400);
 }
 

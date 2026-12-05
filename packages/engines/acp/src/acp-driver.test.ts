@@ -205,6 +205,14 @@ describe("AcpDriver", () => {
     expect(result.errorMessage).toMatch(/stopped unexpectedly.*boom: something broke/);
   });
 
+  it("redacts Groq-shaped API keys from agent stderr errors", async () => {
+    const secret = "gsk_synthetic_fake_error_key_123456789";
+    const { result } = await turn(newDriver(), "@crash-secret");
+    expect(result.isError).toBe(true);
+    expect(result.errorMessage).not.toContain(secret);
+    expect(result.errorMessage).toContain("gsk_…");
+  });
+
   it("an auth error is reported as a sign-in problem with the login command", async () => {
     const { result, events } = await turn(newDriver(), "@auth");
     expect(result.errorMessage).toMatch(/sign in.*fake login/);

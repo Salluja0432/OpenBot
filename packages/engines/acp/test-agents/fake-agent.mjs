@@ -3,6 +3,7 @@
 //   @mcp             call the `openbot` MCP server's `message_user` tool
 //   @slow            keep working until cancelled
 //   @crash           exit with an error on stderr
+//   @crash-secret    include a synthetic Groq-shaped key in stderr (redaction test)
 //   @auth            fail as "authentication required"
 //   @steps <n>       run n read-only tool calls
 // Sessions persist in FAKE_ACP_STATE (one agent process per turn, like OpenBot runs them).
@@ -119,6 +120,10 @@ const agent = {
       });
     const update = (u) => conn.sessionUpdate({ sessionId: sid, update: u });
 
+    if (text.includes("@crash-secret")) {
+      process.stderr.write("provider failed for key gsk_synthetic_fake_error_key_123456789\n");
+      process.exit(3);
+    }
     if (text.includes("@crash")) {
       process.stderr.write("boom: something broke\n");
       process.exit(3);

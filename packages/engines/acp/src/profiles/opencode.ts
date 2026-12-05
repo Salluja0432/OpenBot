@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelInfo, TurnInput } from "@openbot/contracts";
@@ -13,15 +13,21 @@ import {
 } from "../local-models.js";
 import type { AcpEnvironment, AcpLaunch, AcpProfile } from "../profile.js";
 
+export interface OpenCodeGroqProxySession {
+  /** A revocable random token accepted only by OpenBot's fixed-destination Groq proxy. */
+  apiKey: string;
+  /** Session-specific loopback base URL ending in /openai/v1. */
+  baseURL: string;
+  dispose(): Promise<void>;
+}
+
 export interface OpenCodeProfileOptions {
   servers?: LocalServers;
   fetch?: typeof fetch;
-  /** Where the owner's own OpenCode keeps its sign-ins (`auth.json`). */
-  ownerDataDir?: string;
   /** Loads an LM Studio model with enough context (tests stub it). */
   loadLmStudioModel?: (name: string, contextLength: number) => Promise<void>;
-  /** Reads the key from OpenBot's vault; the value is passed only to OpenCode child processes. */
-  getGroqApiKey?: () => Promise<string | undefined>;
+  /** Creates a short-lived proxy token; the real Groq key stays in the trusted OpenBot process. */
+  createGroqProxySession?: () => Promise<OpenCodeGroqProxySession | undefined>;
   /** Runs OpenCode's model-list command (injectable so tests never need a real CLI). */
   runCli?: typeof runCommand;
 }
@@ -30,22 +36,22 @@ export interface OpenCodeProfileOptions {
  * OpenCode (`opencode acp`): the owner's cloud providers (with their own `opencode auth login`),
  * OpenCode's free models, and local models from Ollama or LM Studio (D-031).
  *
- * Isolation (the Codex lesson, D-027): OpenCode reads the owner's global config, plugins,
- * skills, MCP servers and even Claude Code's `~/.claude` skills. Bots get private XDG dirs
- * under `~/.openbot/engines/opencode`, those loaders switched off, and only the owner's
- * sign-ins passed through (`OPENCODE_AUTH_CONTENT`).
+ * Isolation (the Codex lesson, D-027): OpenCode gets private HOME/XDG directories and its
+ * global/project loaders are disabled. The owner's auth.json is never copied. Groq uses a
+ * revocable local-proxy token; the actual provider key stays in the trusted OpenBot process.
  */
 export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfile {
   const servers = options.servers ?? localServers();
   const doFetch = options.fetch ?? fetch;
-  const ownerDataDir =
-    options.ownerDataDir ??
-    join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "opencode");
   const loadLmStudio = options.loadLmStudioModel ?? loadLmStudioModel;
   const runCli = options.runCli ?? runCommand;
 
   const envFor = async (env: AcpEnvironment): Promise<Record<string, string>> => {
-    const out: Record<string, string> = {
+    const privateHome = join(env.stateDir, "home");
+    mkdirSync(privateHome, { recursive: true });
+    return {
+      HOME: privateHome,
+      USERPROFILE: privateHome,
       XDG_CONFIG_HOME: join(env.stateDir, "config"),
       XDG_DATA_HOME: join(env.stateDir, "data"),
       XDG_STATE_HOME: join(env.stateDir, "state"),
@@ -58,13 +64,6 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
       OPENCODE_DISABLE_SHARE: "1",
       OPENCODE_DISABLE_LSP_DOWNLOAD: "1",
     };
-    const auth = readOwnerAuth(ownerDataDir);
-    if (auth) out.OPENCODE_AUTH_CONTENT = auth;
-    const groqApiKey = await options.getGroqApiKey?.();
-    if (typeof groqApiKey === "string" && groqApiKey.trim()) {
-      out.GROQ_API_KEY = groqApiKey.trim();
-    }
-    return out;
   };
 
   return {
@@ -86,40 +85,59 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
       // Local servers and OpenCode's own list are asked at the same time.
       const [local, cloud] = await Promise.all([
         discoverLocalModels(servers, doFetch),
-        cloudModels(command, await envFor(env), runCli),
+        cloudModels(command, await envFor(env), runCli, options.createGroqProxySession),
       ]);
       return [...local, ...cloud.slice(0, 200)];
     },
 
     async launch(input, env): Promise<AcpLaunch> {
       const model = await resolveModel(input.model, servers, doFetch, loadLmStudio);
-      const promptFile = writePrompt(env.stateDir, input);
-      const config: Record<string, unknown> = {
-        $schema: "https://opencode.ai/config.json",
-        autoupdate: false,
-        share: "disabled",
-        instructions: promptFile ? [promptFile] : [],
-        // Everything that acts asks, so OpenBot's permission broker decides (under Full it
-        // allows without a card; built-in denies still hold).
-        permission: {
-          edit: "ask",
-          bash: "ask",
-          webfetch: "ask",
-          websearch: "ask",
-          codesearch: "ask",
-          external_directory: "ask",
-          doom_loop: "ask",
-          task: "ask",
-        },
-        provider: providerConfig(servers, model.local),
-        ...(model.value ? { model: model.value } : {}),
-      };
-      return {
-        args: ["acp"],
-        env: { ...(await envFor(env)), OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
-        systemPrompt: promptFile ? "launch" : "prompt",
-        model: model.value,
-      };
+      const needsGroqProxy = (model.value ?? input.model).startsWith("groq/");
+      const proxySession = needsGroqProxy
+        ? await options.createGroqProxySession?.()
+        : undefined;
+      if (needsGroqProxy && !proxySession) {
+        throw new Error("Groq is not configured: save its key in OpenBot Settings > Engines.");
+      }
+      try {
+        const promptFile = writePrompt(env.stateDir, input);
+        const provider = providerConfig(servers, model.local);
+        if (proxySession) provider.groq = { options: { baseURL: proxySession.baseURL } };
+        const config: Record<string, unknown> = {
+          $schema: "https://opencode.ai/config.json",
+          autoupdate: false,
+          share: "disabled",
+          instructions: promptFile ? [promptFile] : [],
+          // Everything that acts asks, so OpenBot's permission broker decides (under Full it
+          // allows without a card; built-in denies still hold).
+          permission: {
+            edit: "ask",
+            bash: "ask",
+            webfetch: "ask",
+            websearch: "ask",
+            codesearch: "ask",
+            external_directory: "ask",
+            doom_loop: "ask",
+            task: "ask",
+          },
+          provider,
+          ...(model.value ? { model: model.value } : {}),
+        };
+        return {
+          args: ["acp"],
+          env: {
+            ...(await envFor(env)),
+            ...(proxySession ? { GROQ_API_KEY: proxySession.apiKey } : {}),
+            OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+          },
+          systemPrompt: promptFile ? "launch" : "prompt",
+          model: model.value,
+          ...(proxySession ? { cleanup: () => proxySession.dispose() } : {}),
+        };
+      } catch (error) {
+        await proxySession?.dispose();
+        throw error;
+      }
     },
   };
 }
@@ -129,19 +147,38 @@ async function cloudModels(
   command: string,
   env: Record<string, string>,
   runCli: typeof runCommand,
+  createGroqProxySession?: () => Promise<OpenCodeGroqProxySession | undefined>,
 ): Promise<ModelInfo[]> {
-  const cloud: ModelInfo[] = [];
+  let proxySession: OpenCodeGroqProxySession | undefined;
   try {
-    const { stdout, code } = await runCli(command, ["models"], { env, timeoutMs: 20_000 });
-    if (code !== 0) return cloud;
+    proxySession = await createGroqProxySession?.();
+    const commandEnv: NodeJS.ProcessEnv = { ...env };
+    if (proxySession) {
+      commandEnv.GROQ_API_KEY = proxySession.apiKey;
+      commandEnv.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        provider: { groq: { options: { baseURL: proxySession.baseURL } } },
+      });
+    }
+    const { stdout, code } = await runCli(command, ["models"], {
+      env: commandEnv,
+      timeoutMs: 20_000,
+    });
+    if (code !== 0) return [];
+    const cloud: ModelInfo[] = [];
     for (const line of stdout.split(/\r?\n/)) {
       const id = line.trim();
-      if (/^[\w.-]+\/[\w.:@/-]+$/.test(id) && !parseLocalModelId(id)) cloud.push({ id, label: id });
+      if (!/^[\w.-]+\/[\w.:@/-]+$/.test(id) || parseLocalModelId(id)) continue;
+      if (id.startsWith("groq/") && !proxySession) continue;
+      cloud.push({ id, label: id });
     }
+    return cloud;
   } catch {
-    // Local models are still listed.
+    // Local models are still listed when the proxy or OpenCode is unavailable.
+    return [];
+  } finally {
+    await proxySession?.dispose();
   }
-  return cloud;
 }
 
 interface ResolvedModel {
@@ -196,18 +233,6 @@ function writePrompt(stateDir: string, input: TurnInput): string | undefined {
   const file = join(dir, `${input.bot.id.replace(/[^\w-]/g, "_")}.md`);
   writeFileSync(file, input.systemPrompt);
   return file;
-}
-
-function readOwnerAuth(dir: string): string | undefined {
-  const file = join(dir, "auth.json");
-  try {
-    if (!existsSync(file)) return undefined;
-    const text = readFileSync(file, "utf8");
-    JSON.parse(text);
-    return text;
-  } catch {
-    return undefined;
-  }
 }
 
 /**

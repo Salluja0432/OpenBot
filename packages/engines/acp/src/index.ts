@@ -6,7 +6,12 @@ export {
   type AcpLaunch,
   type AcpProfile,
 } from "./profile.js";
-export { resolveSpawnTarget, runCli, type SpawnTarget } from "./spawn.js";
+export {
+  acpProcessEnvironment,
+  resolveSpawnTarget,
+  runCli,
+  type SpawnTarget,
+} from "./spawn.js";
 export {
   toolInputOf,
   toolNameOf,
@@ -26,7 +31,11 @@ export {
   type LocalProvider,
   type LocalServers,
 } from "./local-models.js";
-export { openCodeProfile, type OpenCodeProfileOptions } from "./profiles/opencode.js";
+export {
+  openCodeProfile,
+  type OpenCodeGroqProxySession,
+  type OpenCodeProfileOptions,
+} from "./profiles/opencode.js";
 export {
   cursorProfile,
   cursorReplyFailure,

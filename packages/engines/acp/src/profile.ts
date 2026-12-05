@@ -16,6 +16,8 @@ export interface AcpLaunch {
   systemPrompt: "launch" | "prompt";
   /** The value for the session's `model` config option, if it differs from `TurnInput.model`. */
   model?: string;
+  /** Releases per-turn resources such as a short-lived credential-proxy session. */
+  cleanup?: () => Promise<void>;
 }
 
 export interface AcpDetection {

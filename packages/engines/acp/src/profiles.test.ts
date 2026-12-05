@@ -202,7 +202,6 @@ describe("OpenCode profile", () => {
       profile: openCodeProfile({
         servers: { ollama: "http://o", lmstudio: "http://l", contextLength: 32768 },
         fetch: doFetch,
-        ownerDataDir,
         loadLmStudioModel: async (name) => {
           loaded.push(name);
         },
@@ -211,15 +210,17 @@ describe("OpenCode profile", () => {
     };
   }
 
-  it("launches in isolation: private dirs, owner's loaders off, only the owner's sign-ins passed", async () => {
+  it("uses private HOME/XDG directories and never imports the owner's sign-ins", async () => {
     const { profile: p } = profile('{"deepseek":{"type":"api","key":"x"}}');
     const launch = await p.launch(turnInput("default"), { stateDir: join(dir, "state") });
     expect(launch.args).toEqual(["acp"]);
+    expect(launch.env.HOME).toBe(join(dir, "state", "home"));
+    expect(launch.env.USERPROFILE).toBe(join(dir, "state", "home"));
     expect(launch.env.XDG_CONFIG_HOME).toBe(join(dir, "state", "config"));
     expect(launch.env.OPENCODE_DISABLE_CLAUDE_CODE).toBe("1");
     expect(launch.env.OPENCODE_PURE).toBe("1");
     expect(launch.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
-    expect(launch.env.OPENCODE_AUTH_CONTENT).toContain("deepseek");
+    expect(launch.env.OPENCODE_AUTH_CONTENT).toBeUndefined();
     const config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT!) as OpenCodeConfig;
     expect(config.model).toBeUndefined();
     expect(config.permission).toMatchObject({
@@ -257,20 +258,37 @@ describe("OpenCode profile", () => {
     expect(config.provider.lmstudio!.options.baseURL).toBe("http://l/v1");
   });
 
-  it("wires the scoped key getter into the built-in OpenCode profile", async () => {
-    const syntheticKey = "gsk_synthetic_builtin_profile_test_key";
+  it("wires a temporary proxy session into the built-in OpenCode profile", async () => {
+    const session = {
+      apiKey: "openbot_proxy_synthetic_builtin_session_token",
+      baseURL: "http://127.0.0.1:43123/openai/v1",
+      dispose: async () => {},
+    };
     const openCode = builtinAcpProfiles({
-      openCode: { getGroqApiKey: async () => syntheticKey },
+      openCode: { createGroqProxySession: async () => session },
     }).find((candidate) => candidate.id === "opencode");
     expect(openCode).toBeDefined();
-    const launch = await openCode!.launch(turnInput("default"), { stateDir: join(dir, "state") });
-    expect(launch.env.GROQ_API_KEY).toBe(syntheticKey);
+    const launch = await openCode!.launch(
+      turnInput("groq/openai/gpt-oss-120b"),
+      { stateDir: join(dir, "state") },
+    );
+    const config = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT!) as OpenCodeConfig;
+    expect(launch.env.GROQ_API_KEY).toBe(session.apiKey);
+    expect(launch.env.GROQ_API_KEY).not.toMatch(/^gsk_/);
+    expect(config.provider.groq!.options.baseURL).toBe(session.baseURL);
+    expect(launch.cleanup).toBeTypeOf("function");
   });
 
   it("does not pass the Groq key to other built-in ACP profiles", async () => {
     const syntheticKey = "gsk_synthetic_profile_isolation_test_key";
     const profiles = builtinAcpProfiles({
-      openCode: { getGroqApiKey: async () => syntheticKey },
+      openCode: {
+        createGroqProxySession: async () => ({
+          apiKey: "openbot_proxy_synthetic_other_profile_token",
+          baseURL: "http://127.0.0.1:43124/openai/v1",
+          dispose: async () => {},
+        }),
+      },
     });
     for (const id of ["cursor", "gemini", "grok"]) {
       const candidate = profiles.find((entry) => entry.id === id);
@@ -282,21 +300,37 @@ describe("OpenCode profile", () => {
     }
   });
 
-  it("passes a vault-supplied Groq key only in the OpenCode launch environment", async () => {
-    const syntheticKey = "gsk_synthetic_profile_test_key";
-    const { profile: p } = profile(undefined, { getGroqApiKey: async () => syntheticKey });
+  it("passes only a synthetic proxy token, never the vault key, to OpenCode", async () => {
+    const syntheticVaultKey = "gsk_synthetic_vault_key_not_forwarded";
+    const session = {
+      apiKey: "openbot_proxy_synthetic_launch_token",
+      baseURL: "http://127.0.0.1:43125/openai/v1",
+      dispose: async () => {},
+    };
+    const { profile: p } = profile(undefined, {
+      createGroqProxySession: async () => session,
+    });
     const launch = await p.launch(turnInput("groq/openai/gpt-oss-120b"), {
       stateDir: join(dir, "state"),
     });
-    expect(launch.env.GROQ_API_KEY).toBe(syntheticKey);
-    expect(launch.env.OPENCODE_CONFIG_CONTENT).not.toContain(syntheticKey);
-    expect(JSON.stringify(turnInput("groq/openai/gpt-oss-120b"))).not.toContain(syntheticKey);
-    expect(process.env.GROQ_API_KEY).not.toBe(syntheticKey);
+    expect(launch.env.GROQ_API_KEY).toBe(session.apiKey);
+    expect(launch.env.GROQ_API_KEY).not.toBe(syntheticVaultKey);
+    expect(launch.env.OPENCODE_CONFIG_CONTENT).not.toContain(syntheticVaultKey);
+    expect(launch.env.OPENCODE_CONFIG_CONTENT).toContain(session.baseURL);
+    expect(JSON.stringify(turnInput("groq/openai/gpt-oss-120b"))).not.toContain(syntheticVaultKey);
+    expect(process.env.GROQ_API_KEY).not.toBe(syntheticVaultKey);
+    expect(launch.cleanup).toBeTypeOf("function");
   });
 
-  it("uses the vault getter for OpenCode model discovery without persisting it in config", async () => {
-    const syntheticKey = "gsk_synthetic_discovery_test_key";
+  it("uses a temporary proxy session for Groq model discovery", async () => {
+    const syntheticVaultKey = "gsk_synthetic_discovery_key_not_forwarded";
+    const session = {
+      apiKey: "openbot_proxy_synthetic_discovery_token",
+      baseURL: "http://127.0.0.1:43126/openai/v1",
+      dispose: async () => {},
+    };
     let commandEnv: NodeJS.ProcessEnv | undefined;
+    let cleaned = 0;
     const runCli: NonNullable<OpenCodeProfileOptions["runCli"]> = async (
       _command,
       _args,
@@ -306,14 +340,16 @@ describe("OpenCode profile", () => {
       return { stdout: "groq/openai/gpt-oss-120b\n", stderr: "", code: 0 };
     };
     const { profile: p } = profile(undefined, {
-      getGroqApiKey: async () => syntheticKey,
+      createGroqProxySession: async () => session,
       runCli,
     });
     const models = await p.listModels("opencode", { stateDir: join(dir, "state") });
     expect(models.map((model) => model.id)).toContain("groq/openai/gpt-oss-120b");
-    expect(commandEnv?.GROQ_API_KEY).toBe(syntheticKey);
-    expect(JSON.stringify(models)).not.toContain(syntheticKey);
-    expect(process.env.GROQ_API_KEY).not.toBe(syntheticKey);
+    expect(commandEnv?.GROQ_API_KEY).toBe(session.apiKey);
+    expect(commandEnv?.GROQ_API_KEY).not.toBe(syntheticVaultKey);
+    expect(commandEnv?.OPENCODE_CONFIG_CONTENT).toContain(session.baseURL);
+    expect(JSON.stringify(models)).not.toContain(syntheticVaultKey);
+    expect(process.env.GROQ_API_KEY).not.toBe(syntheticVaultKey);
   });
 
   it("does not add a Groq environment variable when the vault has no key", async () => {

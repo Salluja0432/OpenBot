@@ -8,7 +8,7 @@
   "license": "MIT",
   "main": "./dist/main.js",
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.preload.json && mv dist/preload.js dist/preload.cjs && node ./scripts/build-harness.mjs",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.preload.json && node ./scripts/rename-preload.mjs && node ./scripts/build-harness.mjs",
     "rebuild:native": "node ./scripts/rebuild-native.mjs",
     "smoke:packaged": "node ./scripts/smoke-packaged.mjs",
     "start": "electron .",

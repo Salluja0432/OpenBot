@@ -38,9 +38,12 @@ const engines: EnginesResponse["engines"] = [
   },
 ];
 
-function fakeTransport(localModels: Array<{ id: string; label: string; local?: boolean }>) {
+function fakeTransport(
+  localModels: Array<{ id: string; label: string; local?: boolean }>,
+  initialGroqSaved = false,
+) {
   let custom: Array<{ slug: string; label: string; command: string; args: string[] }> = [];
-  let groqSaved = false;
+  let groqSaved = initialGroqSaved;
   const put = vi.fn(async (path: string, body: { engines: typeof custom }) => {
     if (path === "/api/engines/groq-key") {
       groqSaved = true;
@@ -131,21 +134,16 @@ describe("EnginesSettings", () => {
     expect(await screen.findByText("Saved. Your bots can use it now.")).toBeInTheDocument();
   });
 
-  it("saves the Groq key without displaying it after save and can remove it", async () => {
-    const { put, del } = fakeTransport([]);
+  it("keeps Groq key entry disabled until isolation is ready, but allows removal", async () => {
+    const { put, del } = fakeTransport([], true);
     render(<EnginesSettings engines={engines} setup={setup} />);
     const field = await screen.findByLabelText("Groq API key");
     expect(field).toHaveAttribute("type", "password");
-    await userEvent.type(field, "gsk_synthetic_ui_test_key");
-    await userEvent.click(screen.getByRole("button", { name: "Save key" }));
-    await waitFor(() =>
-      expect(put).toHaveBeenCalledWith("/api/engines/groq-key", {
-        key: "gsk_synthetic_ui_test_key",
-      }),
-    );
+    expect(field).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save key" })).toBeDisabled();
     expect(await screen.findByText("Key saved")).toBeInTheDocument();
-    expect((field as HTMLInputElement).value).toBe("");
-    expect(screen.queryByText("gsk_synthetic_ui_test_key")).not.toBeInTheDocument();
+    expect(screen.getByText(/Key entry stays disabled until a dedicated container\/VM/)).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "Remove key" }));
     expect(del).toHaveBeenCalledWith("/api/engines/groq-key");

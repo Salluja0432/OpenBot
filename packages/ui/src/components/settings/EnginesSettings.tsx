@@ -107,7 +107,9 @@ function EngineRow({ engine, setup }: { engine: Engine; setup: SetupState }) {
   );
 }
 
-/** A Groq key is stored in OpenBot's vault and passed only to the OpenCode ACP profile. */
+/** The credential UI remains read/remove-only until the dedicated ACP sandbox is verified. */
+const GROQ_ACP_SANDBOX_READY = false;
+
 function GroqKeySettings() {
   const { transport } = useOpenBot();
   const [key, setKey] = useState("");
@@ -128,7 +130,7 @@ function GroqKeySettings() {
   }, [transport]);
 
   const save = async () => {
-    if (!key.trim() || busy) return;
+    if (!GROQ_ACP_SANDBOX_READY || !key.trim() || busy) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -139,7 +141,7 @@ function GroqKeySettings() {
       setSaved(result.saved);
       setKey("");
       setNotice(
-        "Saved in the encrypted vault. OpenCode will use it for model discovery and agent sessions.",
+        "Groq credentials will remain disabled until the isolated OpenCode runner is verified.",
       );
     } catch (err) {
       setError(friendlyError(err, "Couldn't save the Groq key."));
@@ -173,9 +175,10 @@ function GroqKeySettings() {
             Groq API key
           </label>
           <div className="set-row-help">
-            Stored in the encrypted vault and supplied only to OpenCode. Its child commands may
-            inherit it. OpenBot cannot enforce Groq's billing tier; use only Free Plan with paid
-            billing disabled.
+            Groq is temporarily disabled. ACP still runs on the Windows host and is not
+            sandboxed; the vault/proxy cannot stop a same-user agent from reading host resources.
+            Key entry stays disabled until a dedicated container/VM and MCP bridge pass isolation
+            tests. OpenBot cannot enforce billing tier; keep paid billing disabled.
           </div>
         </div>
         <form
@@ -193,14 +196,25 @@ function GroqKeySettings() {
             autoComplete="off"
             spellCheck={false}
             value={key}
-            placeholder={saved ? "Key saved (enter a new key to replace it)" : "Paste Groq API key"}
+            disabled={!GROQ_ACP_SANDBOX_READY || busy}
+            placeholder={
+              GROQ_ACP_SANDBOX_READY
+                ? saved
+                  ? "Key saved (enter a new key to replace it)"
+                  : "Paste Groq API key"
+                : "Temporarily disabled until isolation is ready"
+            }
             onChange={(event) => {
               setKey(event.target.value);
               setError(null);
               setNotice(null);
             }}
           />
-          <button type="submit" className="btn btn-secondary btn-sm" disabled={busy || !key.trim()}>
+          <button
+            type="submit"
+            className="btn btn-secondary btn-sm"
+            disabled={!GROQ_ACP_SANDBOX_READY || busy || !key.trim()}
+          >
             {busy ? "Saving…" : "Save key"}
           </button>
           {saved ? (

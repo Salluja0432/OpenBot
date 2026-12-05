@@ -17,7 +17,11 @@ import { FakeEngineDriver } from "@openbot/engines-fake";
 import { ClaudeDriver } from "@openbot/engines-claude";
 import { CodexDriver } from "@openbot/engines-codex";
 import { AcpDriver, customProfile, type AcpProfile } from "@openbot/engines-acp";
-import { bootstrapProviders, type ProviderDetection } from "./providers.js";
+import {
+  bootstrapProviders,
+  type EngineCredentialAccess,
+  type ProviderDetection,
+} from "./providers.js";
 
 const readyClaude: EngineStatus = {
   installed: true,
@@ -72,23 +76,22 @@ async function testContext() {
 }
 
 describe("bootstrapProviders", () => {
-  it("passes a scoped Groq vault getter to ACP profile discovery without setting process.env", async () => {
+  it("keeps Groq proxy sessions disabled until the isolated ACP runner is ready", async () => {
     const previous = process.env.GROQ_API_KEY;
     delete process.env.GROQ_API_KEY;
     const ctx = await testContext();
+    let createGroqProxySession: EngineCredentialAccess["createGroqProxySession"] | undefined;
     try {
-      const syntheticKey = "gsk_synthetic_provider_test_key";
-      await ctx.vault.set("groq.apiKey", syntheticKey);
-      let getGroqApiKey: (() => Promise<string | undefined>) | undefined;
+      await ctx.vault.set("groq.apiKey", "gsk_synthetic_provider_test_key");
       const detection = mockDetection({
         acpProfiles: (_openbotHome, credentials) => {
-          getGroqApiKey = credentials.getGroqApiKey;
+          createGroqProxySession = credentials.createGroqProxySession;
           return [];
         },
       });
       await bootstrapProviders(ctx, detection);
-      expect(getGroqApiKey).toBeTypeOf("function");
-      await expect(getGroqApiKey!()).resolves.toBe(syntheticKey);
+      expect(createGroqProxySession).toBeTypeOf("function");
+      await expect(createGroqProxySession!()).resolves.toBeUndefined();
       expect(process.env.GROQ_API_KEY).toBeUndefined();
     } finally {
       ctx.closeDb();

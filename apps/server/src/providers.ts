@@ -39,6 +39,8 @@ import { ClaudeDriver, detectClaude } from "@openbot/engines-claude";
 import { CodexDriver, detectCodex } from "@openbot/engines-codex";
 import { validateAnthropicKey, validateOpenAiKey } from "@openbot/engines-common";
 import { FakeEngineDriver } from "@openbot/engines-fake";
+import type { OpenCodeGroqProxySession } from "@openbot/engines-acp";
+import { createGroqCredentialProxy } from "./groq-proxy.js";
 
 export const VAULT_KEYS = {
   typesafe: "typesafe.apiKey",
@@ -50,8 +52,8 @@ export const VAULT_KEYS = {
 } as const;
 
 export interface EngineCredentialAccess {
-  /** Read the Groq key from the vault without exposing it to the parent process or model context. */
-  getGroqApiKey: () => Promise<string | undefined>;
+  /** Issues a revocable token; the actual vault key stays inside the trusted proxy. */
+  createGroqProxySession: () => Promise<OpenCodeGroqProxySession | undefined>;
 }
 
 export interface ProviderDetection {
@@ -98,7 +100,9 @@ function defaultAcpProfiles(
   credentials: EngineCredentialAccess,
 ): AcpProfile[] {
   return [
-    ...builtinAcpProfiles({ openCode: { getGroqApiKey: credentials.getGroqApiKey } }),
+    ...builtinAcpProfiles({
+      openCode: { createGroqProxySession: credentials.createGroqProxySession },
+    }),
     ...customProfiles(readEnginePrefs(openbotHome)),
   ];
 }
@@ -117,14 +121,28 @@ function engineReady(status: EngineStatus): boolean {
   return status.login.ok || status.apiKey.ok;
 }
 
+/**
+ * SECURITY GATE: keep false until the dedicated OpenCode container/VM runner,
+ * filesystem/network restrictions and MCP bridge are implemented and verified.
+ * The local credential proxy alone does not isolate a same-user host process.
+ */
+const GROQ_ACP_SANDBOX_READY = false;
+
 /** Resolves production providers from config, vault, and environment detection. */
 export async function bootstrapProviders(
   ctx: CoreContext,
   detection: ProviderDetection = defaultDetection,
 ): Promise<BootstrapProvidersResult> {
   const decisionService = resolveDecisionService(ctx);
+  const groqProxy = createGroqCredentialProxy({
+    getApiKey: () => ctx.vault.get(VAULT_KEYS.groq),
+  });
+  const credentials: EngineCredentialAccess = {
+    createGroqProxySession: () =>
+      GROQ_ACP_SANDBOX_READY ? groqProxy.createSession() : Promise.resolve(undefined),
+  };
   const { drivers, engineStatuses, engineDescriptors, availableEngines } =
-    await resolveEngineDrivers(ctx, detection);
+    await resolveEngineDrivers(ctx, detection, {}, credentials);
   const imageTag = desktopImageTag();
   const computerImageManager =
     fakeFlag("OPENBOT_FAKE_COMPUTER") || fakeFlag("OPENBOT_LOCAL_COMPUTER")
@@ -141,7 +159,7 @@ export async function bootstrapProviders(
   ctx.engineStatuses = engineStatuses;
   ctx.engineDescriptors = engineDescriptors;
   // P1: engines installed or signed in while OpenBot runs are picked up without a restart.
-  ctx.redetectEngines = () => redetectEngines(ctx, drivers, detection);
+  ctx.redetectEngines = () => redetectEngines(ctx, drivers, detection, credentials);
   const home = ctx.config.openbotHome;
   ctx.customEngines = {
     list: () => readEnginePrefs(home).custom,
@@ -204,8 +222,9 @@ export async function redetectEngines(
   ctx: CoreContext,
   drivers: Partial<Record<EngineId, EngineDriver>>,
   detection: ProviderDetection = defaultDetection,
+  credentials: EngineCredentialAccess = { createGroqProxySession: async () => undefined },
 ): Promise<EngineId[]> {
-  const fresh = await resolveEngineDrivers(ctx, detection, drivers);
+  const fresh = await resolveEngineDrivers(ctx, detection, drivers, credentials);
   for (const id of Object.keys(drivers) as EngineId[]) {
     if (!fresh.drivers[id]) delete drivers[id];
   }
@@ -224,6 +243,7 @@ async function resolveEngineDrivers(
   detection: ProviderDetection,
   /** Drivers already wired (re-detection): reused when they still match, never duplicated. */
   wired: Partial<Record<EngineId, EngineDriver>> = {},
+  credentials: EngineCredentialAccess = { createGroqProxySession: async () => undefined },
 ): Promise<{
   drivers: Partial<Record<EngineId, EngineDriver>>;
   engineStatuses: Record<string, EngineStatus>;
@@ -234,9 +254,6 @@ async function resolveEngineDrivers(
   const customSpecs = new Map(
     readEnginePrefs(ctx.config.openbotHome).custom.map((e) => [`acp-${e.slug}`, e]),
   );
-  const credentials: EngineCredentialAccess = {
-    getGroqApiKey: () => ctx.vault.get(VAULT_KEYS.groq),
-  };
   const acpProfiles = detection.acpProfiles?.(ctx.config.openbotHome, credentials) ?? [];
   const acpDrivers = acpProfiles.map((profile) => {
     const source = JSON.stringify(customSpecs.get(profile.id) ?? profile.id);

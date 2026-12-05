@@ -48,10 +48,15 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
 
   const envFor = async (env: AcpEnvironment): Promise<Record<string, string>> => {
     const privateHome = join(env.stateDir, "home");
-    mkdirSync(privateHome, { recursive: true });
+    const privateAppData = join(privateHome, "AppData", "Roaming");
+    const privateLocalAppData = join(privateHome, "AppData", "Local");
+    mkdirSync(privateAppData, { recursive: true });
+    mkdirSync(privateLocalAppData, { recursive: true });
     return {
       HOME: privateHome,
       USERPROFILE: privateHome,
+      APPDATA: privateAppData,
+      LOCALAPPDATA: privateLocalAppData,
       XDG_CONFIG_HOME: join(env.stateDir, "config"),
       XDG_DATA_HOME: join(env.stateDir, "data"),
       XDG_STATE_HOME: join(env.stateDir, "state"),
@@ -97,7 +102,9 @@ export function openCodeProfile(options: OpenCodeProfileOptions = {}): AcpProfil
         ? await options.createGroqProxySession?.()
         : undefined;
       if (needsGroqProxy && !proxySession) {
-        throw new Error("Groq is not configured: save its key in OpenBot Settings > Engines.");
+        throw new Error(
+          "Groq is temporarily disabled until OpenCode runs in a dedicated isolated container or VM.",
+        );
       }
       try {
         const promptFile = writePrompt(env.stateDir, input);

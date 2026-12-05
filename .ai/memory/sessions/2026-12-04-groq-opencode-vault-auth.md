@@ -1,4 +1,4 @@
-# Session: Groq credentials for OpenCode ACP
+# Session: Groq credential proxy and ACP environment isolation
 
 - **Date**: 2026-12-04
 - **Branch**: `feat/groq-opencode-vault-auth`
@@ -18,8 +18,8 @@ Prepared a Groq credential integration for the OpenCode ACP profile on an isolat
 ## Security and operational limits
 
 - The integration does not mutate the OpenBot parent `process.env`, prompts, OpenCode JSON config or the launch environment of other built-in ACP profiles.
-- OpenCode receives the key in its own process environment. Child commands launched by OpenCode may inherit it; do not approve untrusted commands or tools in OpenCode.
-- The generic ACP driver already inherits ambient parent environment variables. If `GROQ_API_KEY` is configured globally outside this integration, other ACP engines can inherit it. Do not set the key globally.
+- The raw key is not passed into the OpenCode process. However, ACP still launches on the Windows host as the same user; proxying and environment scrubbing do not prevent direct access to host/vault resources.
+- The generic ACP driver no longer inherits arbitrary parent environment values; selected profiles must explicitly opt into their credential variables.
 - OpenBot cannot inspect or enforce Groq billing tier. Strict R$0 use requires the Groq Free Plan with paid billing disabled.
 - The app does not create a key, change ZDR, add a payment method or change plans.
 
@@ -27,10 +27,10 @@ Prepared a Groq credential integration for the OpenCode ACP profile on an isolat
 
 - Source-level review of the edited files and their call paths was performed through GitHub.
 - Route/profile/provider/UI test cases were added with synthetic keys only.
-- Test cases were **not executed**: the available connection did not provide a checkout shell or local Node/pnpm runtime.
+- Synthetic proxy, profile and environment-isolation test cases were added but not yet executed locally; no CI pass is claimed.
 - The latest GitHub Actions workflow query and combined commit status returned no runs/checks. No CI pass is claimed.
-- No real key was generated or stored; no Groq API request, model inference, install, release or merge was performed.
+- No real key was generated or stored, no Groq API request or inference was performed, and the production session gate/UI key entry are intentionally disabled pending the dedicated sandbox/MCP bridge.
 
 ## Next
 
-Run formatting, lint, typecheck and the relevant test suites in an actual OpenBot checkout, then use the branch CI results for verification. Keep the branch isolated until a separate review decision.
+Implement the dedicated OpenCode container/VM runner, restricted filesystem/network boundary and MCP stdio bridge. Only after isolation tests pass should the provider's `GROQ_ACP_SANDBOX_READY` gate and UI key-entry switch be enabled. Then run formatting, lint, typecheck and relevant tests in the Windows checkout.

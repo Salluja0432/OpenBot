@@ -357,16 +357,18 @@ Formato: fecha, contexto, decisión, consecuencias.
   - ImaJev reads English only.
 
 
-## D-038 · Groq credentials for OpenCode ACP are vault-backed and scoped to its profile environment
+## D-038 · Groq credentials for OpenCode ACP use a local credential proxy
 
 - **Date**: 2026-12-04
-- **Context**: OpenCode's Groq provider authenticates through `GROQ_API_KEY`. OpenBot's current ACP driver inherits the parent process environment for every engine, while the OpenCode profile runs in private XDG directories and its older `auth.json` credential handoff does not provide a suitable Groq key path for current OpenCode. The owner requires a strict $0 workflow and does not want a global environment variable that other agents inherit.
+- **Context**: OpenCode authenticates Groq through \`GROQ_API_KEY\`. Passing the raw vault key to the agent process exposes it to agent commands. The generic ACP runner also inherited arbitrary parent environment values, and OpenCode imported the owner's full \`auth.json\`.
 - **Decision**:
-  1. Store the key under `groq.apiKey` in the existing encrypted OpenBot vault. Expose only owner-guarded GET/PUT/DELETE endpoints; GET and mutation responses report presence, never the value.
-  2. Provide a password field in Settings > Engines. The UI clears the typed value after saving and never reads the secret back.
-  3. Pass an async vault getter through provider bootstrap to the built-in OpenCode ACP profile only. Resolve it separately for `opencode models` and `opencode acp`; do not mutate `process.env`, add the key to `OPENCODE_CONFIG_CONTENT`, or place it in prompts or other built-in profiles.
-  4. Use model IDs in OpenCode's provider/model form, e.g. `groq/openai/gpt-oss-120b`.
-- **Trust boundary**: the OpenCode process receives `GROQ_API_KEY`, and commands it launches may inherit it. This is not protection from untrusted commands or code running within OpenCode under the same OS user; only trusted OpenCode work should be permitted. The generic ACP driver continues to inherit all ambient parent environment variables, so a separately configured global `GROQ_API_KEY` would still reach other engines. Never set this key globally.
-- **Billing constraint**: OpenBot cannot inspect or enforce the Groq account's billing tier. The feature does not create keys, add payment methods, or change plans. Strict $0 use depends on the owner using Groq Free Plan with paid billing disabled; quotas and free model availability remain subject to Groq.
-- **Verification**: synthetic tests were added for route authorization/no readback, scoped provider getter, OpenCode model discovery/launch, absent key, other built-in profile isolation and UI save/remove. They have not been executed in this environment; no GitHub Actions run or commit status was returned for the latest commit. No real key or API request was used.
-- **Consequences**: no database migration or new dependency is required. The key is protected at rest by the existing vault and is only injected into OpenCode from this integration, but it remains accessible to OpenCode child processes. Merge/release/install remain separate owner decisions.
+  1. Store the key in the existing vault as \`groq.apiKey\`; owner-guarded GET/PUT/DELETE routes never return the secret.
+  2. A server-side loopback proxy is fixed to \`https://api.groq.com\`, allowlists model-list/chat-completions/responses routes, and reads the real key from the vault for each permitted request.
+  3. OpenCode receives only a random, revocable proxy session token and the loopback base URL; it does not receive the raw Groq key.
+  4. ACP children and helper commands inherit only an OS-variable allowlist. Individual provider credentials are explicit profile opt-ins.
+  5. OpenCode uses private HOME/XDG/APPDATA paths and never imports the owner's \`auth.json\`.
+- **Production gate**: \`GROQ_ACP_SANDBOX_READY\` remains \`false\`; the UI key-entry field is disabled (an already stored key can be removed). No production proxy session or Groq inference is enabled yet.
+- **Trust boundary and blocker**: the proxy and env scrub do not stop an ACP process running as the Windows user from accessing that user's files, vault resources or other host services. **Do not use a real Groq key until a dedicated container/VM runner, restricted filesystem mounts, network controls and an MCP bridge are implemented and verified.**
+- **Billing constraint**: OpenBot cannot inspect or enforce Groq billing tier. Strict R$0 use depends on keeping the account on Groq Free with paid billing disabled. No payment method, paid fallback, top-up or upgrade is part of this work.
+- **Verification**: proxy tests use synthetic credentials and injected fake fetch handlers only. No real Groq request is part of the tests. Local test/typecheck/format execution remains pending until performed in the Windows checkout.
+- **Consequences**: no database migration or new dependency is required. Merge, release and install remain separate owner decisions.

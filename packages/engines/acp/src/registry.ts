@@ -12,7 +12,9 @@ import {
 } from "./profiles/others.js";
 
 /** The ACP engines OpenBot ships, in the order Setup shows them. */
-export function builtinAcpProfiles(options: { openCode?: OpenCodeProfileOptions } = {}): AcpProfile[] {
+export function builtinAcpProfiles(
+  options: { openCode?: OpenCodeProfileOptions } = {},
+): AcpProfile[] {
   return [openCodeProfile(options.openCode), cursorProfile(), geminiProfile(), grokProfile()];
 }
 

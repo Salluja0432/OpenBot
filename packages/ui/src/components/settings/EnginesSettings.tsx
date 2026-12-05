@@ -107,7 +107,6 @@ function EngineRow({ engine, setup }: { engine: Engine; setup: SetupState }) {
   );
 }
 
-
 /** A Groq key is stored in OpenBot's vault and passed only to the OpenCode ACP profile. */
 function GroqKeySettings() {
   const { transport } = useOpenBot();
@@ -139,7 +138,9 @@ function GroqKeySettings() {
       });
       setSaved(result.saved);
       setKey("");
-      setNotice("Saved in the encrypted vault. OpenCode will use it for model discovery and agent sessions.");
+      setNotice(
+        "Saved in the encrypted vault. OpenCode will use it for model discovery and agent sessions.",
+      );
     } catch (err) {
       setError(friendlyError(err, "Couldn't save the Groq key."));
     } finally {
@@ -203,13 +204,20 @@ function GroqKeySettings() {
             {busy ? "Saving…" : "Save key"}
           </button>
           {saved ? (
-            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void remove()}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={busy}
+              onClick={() => void remove()}
+            >
               Remove key
             </button>
           ) : null}
         </form>
         <div aria-live="polite">
-          <StatusPill tone={saved ? "success" : "muted"}>{saved ? "Key saved" : "Not configured"}</StatusPill>
+          <StatusPill tone={saved ? "success" : "muted"}>
+            {saved ? "Key saved" : "Not configured"}
+          </StatusPill>
           {error ? <div className="set-row-error">{error}</div> : null}
           {notice ? <div className="set-row-note">{notice}</div> : null}
         </div>

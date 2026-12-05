@@ -276,7 +276,11 @@ describe("OpenCode profile", () => {
   it("uses the vault getter for OpenCode model discovery without persisting it in config", async () => {
     const syntheticKey = "gsk_synthetic_discovery_test_key";
     let commandEnv: NodeJS.ProcessEnv | undefined;
-    const runCli: NonNullable<OpenCodeProfileOptions["runCli"]> = async (_command, _args, options) => {
+    const runCli: NonNullable<OpenCodeProfileOptions["runCli"]> = async (
+      _command,
+      _args,
+      options,
+    ) => {
       commandEnv = options?.env;
       return { stdout: "groq/openai/gpt-oss-120b\n", stderr: "", code: 0 };
     };

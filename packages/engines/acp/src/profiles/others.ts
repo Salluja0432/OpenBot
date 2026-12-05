@@ -171,9 +171,14 @@ export function geminiProfile(): AcpProfile {
     },
     async launch(input) {
       const model = input.model && input.model !== "default" && input.model !== "auto";
+      const env: Record<string, string> = {};
+      for (const name of ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
+        const value = process.env[name];
+        if (value) env[name] = value;
+      }
       return {
         args: [...(model ? ["-m", input.model] : []), acpFlag],
-        env: {},
+        env,
         systemPrompt: "prompt",
       };
     },

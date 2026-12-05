@@ -33,12 +33,12 @@ async function findOnPath(command: string): Promise<string | null> {
 export async function runCommand(
   command: string,
   args: string[],
-  options: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
+  options: { env?: NodeJS.ProcessEnv; timeoutMs?: number; inheritEnv?: boolean } = {},
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
   const { spawn } = await import("node:child_process");
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
-      env: { ...process.env, ...options.env },
+      env: options.inheritEnv === false ? (options.env ?? {}) : { ...process.env, ...options.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";

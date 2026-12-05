@@ -115,6 +115,40 @@ describe("AcpDriver", () => {
     expect(events.at(-1)).toMatchObject({ type: "usage", inputTokens: 7 });
   });
 
+  it("does not inherit unrelated parent environment secrets", async () => {
+    const previous = process.env.OPENBOT_SYNTHETIC_PARENT_SECRET;
+    process.env.OPENBOT_SYNTHETIC_PARENT_SECRET = "synthetic_parent_secret_not_for_agents";
+    try {
+      const { reply } = await turn(newDriver(), "@env-check");
+      expect(reply).toContain("parent-secret=absent");
+      expect(reply).not.toContain("synthetic_parent_secret_not_for_agents");
+    } finally {
+      if (previous === undefined) delete process.env.OPENBOT_SYNTHETIC_PARENT_SECRET;
+      else process.env.OPENBOT_SYNTHETIC_PARENT_SECRET = previous;
+    }
+  });
+
+  it("runs the profile cleanup hook after the ACP process exits", async () => {
+    let cleaned = 0;
+    const profile = fakeProfile(
+      { FAKE_ACP_STATE: dir },
+      {
+        launch: async () => ({
+          args: [AGENT],
+          env: { FAKE_ACP_STATE: dir },
+          systemPrompt: "prompt",
+          cleanup: async () => {
+            cleaned += 1;
+          },
+        }),
+      },
+    );
+    const driver = new AcpDriver(profile, { enginesDir: join(dir, "engines") });
+    const { result } = await turn(driver, "hello");
+    expect(result.isError).toBe(false);
+    expect(cleaned).toBe(1);
+  });
+
   it("resumes with session/load without replaying history, and skips an unchanged system prompt", async () => {
     const driver = newDriver();
     const first = await turn(driver, "one");

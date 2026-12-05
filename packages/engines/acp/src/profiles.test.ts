@@ -13,7 +13,7 @@ import {
 import { openCodeProfile, type OpenCodeProfileOptions } from "./profiles/opencode.js";
 import { cursorReplyFailure, customProfile } from "./profiles/others.js";
 import { builtinAcpProfiles, readEnginePrefs, writeEnginePrefs } from "./registry.js";
-import { resolveSpawnTarget } from "./spawn.js";
+import { acpProcessEnvironment, resolveSpawnTarget } from "./spawn.js";
 import { toolInputOf, toolNameOf, track } from "./tool-calls.js";
 
 let dir: string;
@@ -46,6 +46,27 @@ function fakeServer(routes: Record<string, (body?: Record<string, unknown>) => u
   }) as typeof fetch;
   return { doFetch, calls };
 }
+
+describe("ACP process environment", () => {
+  it("keeps OS launch variables but drops ambient provider keys and application secrets", () => {
+    expect(
+      acpProcessEnvironment({
+        PATH: "C:\\tools",
+        SYSTEMROOT: "C:\\Windows",
+        USERPROFILE: "C:\\Users\\owner",
+        GROQ_API_KEY: "gsk_synthetic_not_for_child",
+        OPENBOT_SESSION_TOKEN: "synthetic_openbot_bearer",
+        OPENBOT_SYNTHETIC_PARENT_SECRET: "synthetic_parent_only",
+        NODE_OPTIONS: "--require hostile.cjs",
+      }),
+    ).toEqual({
+      PATH: "C:\\tools",
+      SYSTEMROOT: "C:\\Windows",
+      USERPROFILE: "C:\\Users\\owner",
+      HOME: "C:\\Users\\owner",
+    });
+  });
+});
 
 describe("local models", () => {
   it("lists Ollama chat models with tools and context, hiding embeddings and OpenBot's copies", async () => {

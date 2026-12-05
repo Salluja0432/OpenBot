@@ -2,6 +2,27 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { runCommand } from "@openbot/engines-common";
 
+const SAFE_ENV_KEYS = new Set([
+  "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+  "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+  "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "SYSTEMDRIVE", "OS",
+  "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "USER", "LOGNAME", "SHELL",
+  "TERM", "LANG", "XDG_RUNTIME_DIR",
+]);
+
+/** ACP children inherit OS launch variables only; credentials must be profile-scoped. */
+export function acpProcessEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    const normalized = name.toUpperCase();
+    if (SAFE_ENV_KEYS.has(normalized) || normalized.startsWith("LC_")) env[name] = value;
+  }
+  if (!env.HOME && source.USERPROFILE) env.HOME = source.USERPROFILE;
+  if (!env.USERPROFILE && source.HOME) env.USERPROFILE = source.HOME;
+  return env;
+}
+
 export interface SpawnTarget {
   command: string;
   /** Arguments that go before the caller's (a script run by Node or PowerShell). */
@@ -94,6 +115,7 @@ export async function runCli(
   const target = resolveSpawnTarget(command);
   return runCommand(target.command, [...target.prefixArgs, ...args], {
     ...options,
-    env: { ...target.env, ...options.env },
+    inheritEnv: false,
+    env: { ...acpProcessEnvironment(), ...target.env, ...options.env },
   });
 }

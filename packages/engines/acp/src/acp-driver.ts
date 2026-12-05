@@ -31,7 +31,7 @@ import type {
 } from "@openbot/contracts";
 import { resolveCliCommand } from "@openbot/engines-common";
 import { descriptorOf, type AcpEnvironment, type AcpProfile } from "./profile.js";
-import { resolveSpawnTarget } from "./spawn.js";
+import { acpProcessEnvironment, resolveSpawnTarget } from "./spawn.js";
 import { isOutside } from "./write-fence.js";
 import {
   toolInputOf,
@@ -214,6 +214,7 @@ class AcpTurn {
   }
 
   async run(): Promise<TurnResult> {
+    let cleanup: (() => Promise<void>) | undefined;
     const usage = { inputTokens: 0, outputTokens: 0 } as TurnResult["usage"];
     const fail = (message: string, authFailure = false): TurnResult => {
       this.hooks.emit({ type: "error", message, ...(authFailure ? { authFailure } : {}) });
@@ -224,6 +225,7 @@ class AcpTurn {
       if (!command) return fail(`${this.driver.profile.label} is not installed on this computer.`);
       mkdirSync(this.driver.environment.stateDir, { recursive: true });
       const launch = await this.driver.profile.launch(this.input, this.driver.environment);
+      cleanup = launch.cleanup;
       const exited = this.start(command, launch.args, launch.env);
 
       const setup = this.setup(launch.model ?? this.input.model);
@@ -296,7 +298,11 @@ class AcpTurn {
         : describeError(err, this.driver.profile.label, this.stderr);
       return this.finish(fail(message, auth), usage);
     } finally {
-      await this.close();
+      try {
+        await this.close();
+      } finally {
+        await cleanup?.().catch(() => undefined);
+      }
     }
   }
 
@@ -321,7 +327,7 @@ class AcpTurn {
     const target = resolveSpawnTarget(command);
     const child = spawn(target.command, [...target.prefixArgs, ...args], {
       cwd: this.input.cwd,
-      env: { ...process.env, ...target.env, ...this.input.auth.env, ...env },
+      env: { ...acpProcessEnvironment(), ...target.env, ...this.input.auth.env, ...env },
       stdio: ["pipe", "pipe", "pipe"],
       shell: target.shell,
       windowsHide: true,
@@ -637,6 +643,7 @@ function killTree(child: ChildProcess): void {
   if (child.exitCode !== null || child.pid === undefined) return;
   if (process.platform === "win32") {
     spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      env: acpProcessEnvironment(),
       stdio: "ignore",
       windowsHide: true,
     }).on("error", () => child.kill());

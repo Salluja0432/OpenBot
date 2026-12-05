@@ -4,6 +4,7 @@
 //   @slow            keep working until cancelled
 //   @crash           exit with an error on stderr
 //   @crash-secret    include a synthetic Groq-shaped key in stderr (redaction test)
+//   @env-check       report whether an unrelated parent-only secret was inherited
 //   @auth            fail as "authentication required"
 //   @steps <n>       run n read-only tool calls
 // Sessions persist in FAKE_ACP_STATE (one agent process per turn, like OpenBot runs them).
@@ -230,7 +231,8 @@ const agent = {
         content: [{ type: "content", content: { type: "text", text: "delivered" } }],
       });
     }
-    const reply = `model=${state.model} mcp=${state.mcp.join(",")} instructions=${text.includes("<instructions>")} text=${text.replace(/<instructions>[\s\S]*<\/instructions>\s*/, "").slice(0, 60)}`;
+    const envProbe = text.includes("@env-check") ? ` parent-secret=${process.env.OPENBOT_SYNTHETIC_PARENT_SECRET ?? "absent"}` : "";
+    const reply = `model=${state.model} mcp=${state.mcp.join(",")} instructions=${text.includes("<instructions>")} text=${text.replace(/<instructions>[\s\S]*<\/instructions>\s*/, "").slice(0, 60)}${envProbe}`;
     await say(reply);
     await update({
       sessionUpdate: "usage_update",

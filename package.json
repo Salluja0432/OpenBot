@@ -16,7 +16,7 @@
     "test": "vitest run",
     "eval": "node apps/server/dist/main.js eval",
     "test:watch": "vitest",
-    "typecheck": "pnpm --filter @openbot/contracts run build && pnpm --filter @openbot/testkit run build && pnpm -r --if-present run typecheck",
+    "typecheck": "pnpm --filter @openbot/contracts run build && pnpm --filter @openbot/testkit run build && pnpm --filter @openbot/engines-common run build && pnpm -r --if-present run typecheck",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

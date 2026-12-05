@@ -31,7 +31,6 @@ export function createGroqCredentialProxy(options: {
 }): GroqCredentialProxy {
   const fetcher = options.fetch ?? fetch;
   const sessions = new Set<string>();
-  let pendingSessions = 0;
   let server: Server | undefined;
   let port: number | undefined;
   let starting: Promise<number> | undefined;
@@ -68,15 +67,6 @@ export function createGroqCredentialProxy(options: {
       throw error;
     });
     return starting;
-  }
-
-  async function stopWhenIdle(): Promise<void> {
-    if (sessions.size > 0 || pendingSessions > 0 || !server) return;
-    const current = server;
-    server = undefined;
-    port = undefined;
-    starting = undefined;
-    await new Promise<void>((resolve) => current.close(() => resolve()));
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -196,27 +186,20 @@ export function createGroqCredentialProxy(options: {
         return undefined;
       }
       if (!savedKey?.trim()) return undefined;
-      pendingSessions += 1;
-      try {
-        const boundPort = await listen();
-        const apiKey = randomBytes(32).toString("hex");
-        const digest = tokenHash(apiKey);
-        sessions.add(digest);
-        let active = true;
-        return {
-          apiKey,
-          baseURL: LOCAL_ORIGIN + ":" + boundPort + "/openai/v1",
-          dispose: async () => {
-            if (!active) return;
-            active = false;
-            sessions.delete(digest);
-            await stopWhenIdle();
-          },
-        };
-      } finally {
-        pendingSessions -= 1;
-        if (pendingSessions === 0 && sessions.size === 0) await stopWhenIdle();
-      }
+      const boundPort = await listen();
+      const apiKey = randomBytes(32).toString("hex");
+      const digest = tokenHash(apiKey);
+      sessions.add(digest);
+      let active = true;
+      return {
+        apiKey,
+        baseURL: LOCAL_ORIGIN + ":" + boundPort + "/openai/v1",
+        dispose: async () => {
+          if (!active) return;
+          active = false;
+          sessions.delete(digest);
+        },
+      };
     },
     async close() {
       sessions.clear();
